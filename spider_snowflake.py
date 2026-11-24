@@ -214,8 +214,10 @@ def spider_eight(p, curves, long=False):
     right = unary_union(legs)
     ceph = affinity.scale(ceph, sc, sc, origin=(0, 0))
     abdo = affinity.scale(abdo, sc, sc, origin=(0, 0))
-    # short hooked fangs below the eyes; 1.4 mm wide, ~1 mm notch between the tips
-    fang = stroke([(FANG_X, -6.4), (FANG_X - 0.1, -8.2), (FANG_X - 0.55, -9.1)], 1.4)
+    # short hooked fangs below the eyes
+    fy = -6.4  # fang root, just under the eyes
+    fang = stroke([(FANG_X, fy), (FANG_X - 0.05, fy - FANG_LEN * 0.7),
+                   (FANG_X - FANG_HOOK, fy - FANG_LEN)], FANG_W)
     fangs = [fang, mirror_x(fang)] if FANGS else []
     solid = unary_union([ceph, abdo, right, mirror_x(right)] + fangs)
     eyes = [Point(x * sc, -6.0 * sc).buffer(0.75, quad_segs=12) for x in (-1.4, 1.4)]
@@ -228,7 +230,10 @@ def spider_eight(p, curves, long=False):
 LONG_TIPS = (-80, -46, 34, 67)       # where each leg lands on ring 2 (degrees)
 LONG_BEND = (-0.40, -0.22, 0.22, 0.40)  # how far each knee pops out sideways
 FANGS = True
-FANG_X = 1.75                        # fang offset from the centre line
+FANG_X = 1.35                        # fang offset from the centre line
+FANG_LEN = 1.8                       # fang length below the root
+FANG_HOOK = 0.3                      # how far the tip curls inward
+FANG_W = 1.25                        # fang width (keep >= ~1.2 for a 0.4 mm nozzle)
 KNEE_AT = 0.40                       # knee position along the leg (0 = body, 1 = tip)
 
 
