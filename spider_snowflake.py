@@ -176,7 +176,6 @@ def spider_six(p, curves, pinwheel=False, long=False):
 def spider_eight(p, curves, long=False):
     """Top-down 8-leg spider, mirror-symmetric, hanging head-down like an orb weaver."""
     ring1 = curves[1] if long else curves[0]
-    kr = 1.4 if long else 1.0
     sc = 0.9  # overall spider scale (leg tips always snap to the first ring)
     ceph = affinity.scale(Point(0, -3.2).buffer(1, quad_segs=24), 4.3, 4.9, origin=(0, -3.2))
     abdo = affinity.scale(Point(0, 6.2).buffer(1, quad_segs=24), 6.0, 7.0, origin=(0, 6.2))
@@ -187,11 +186,28 @@ def spider_eight(p, curves, long=False):
         ((4.0, -2.2), (11.5, 3.0), 20),
         ((3.0, -0.4), (9.0, 9.5), 58),     # back pair trails behind
     ]
+    if long:
+        # (attach, bend, tip angle): knee sits `bend` x leg-length off the straight
+        # attach->tip line. Positive bends the knee toward the head (-y side of the leg).
+        leg_defs = [
+            ((2.6, -6.6), LONG_BEND[0], LONG_TIPS[0]),
+            ((3.8, -4.6), LONG_BEND[1], LONG_TIPS[1]),
+            ((4.0, -2.2), LONG_BEND[2], LONG_TIPS[2]),
+            ((3.0, -0.4), LONG_BEND[3], LONG_TIPS[3]),
+        ]
     legs = []
     for attach, knee, tip_deg in leg_defs:
         attach = (attach[0] * sc, attach[1] * sc)
-        knee = (knee[0] * sc * kr, knee[1] * sc * kr)
         tip = hit(ring1, tip_deg)
+        if long:
+            a, t = np.array(attach), np.array(tip)
+            d = t - a
+            n = np.array([d[1], -d[0]]) / np.linalg.norm(d)   # perpendicular, rotated clockwise
+            if n[1] > 0:
+                n = -n                                         # make + point toward the head (-y)
+            knee = tuple(a + KNEE_AT * d + knee * np.linalg.norm(d) * n)
+        else:
+            knee = (knee[0] * sc, knee[1] * sc)
         legs.append(stroke([attach, knee], p["leg_w"] + 0.3))
         legs.append(stroke([knee, tip], p["leg_w"]))
         legs.append(Point(knee).buffer(p["knee_r"], quad_segs=12))
@@ -203,6 +219,12 @@ def spider_eight(p, curves, long=False):
     star = unary_union([stroke([pol(-3.3, s), pol(3.3, s)], 1.25) for s in (90, 150, 210)])
     star = affinity.translate(star, 0, 6.2 * sc)
     return solid, eyes + [star]
+
+
+# long-leg shape for the 8-leg spider (right side; mirrored for the left)
+LONG_TIPS = (-80, -46, 34, 67)       # where each leg lands on ring 2 (degrees)
+LONG_BEND = (-0.40, -0.22, 0.22, 0.40)  # how far each knee pops out sideways
+KNEE_AT = 0.40                       # knee position along the leg (0 = body, 1 = tip)
 
 
 # ---------------------------------------------------------------- assembly
@@ -308,7 +330,7 @@ def main():
     os.makedirs(args.out, exist_ok=True)
 
     rows = math.ceil(len(chosen) / 3)
-    fig, axes = plt.subplots(rows, 3, figsize=(15, 5.25 * rows), squeeze=False)
+    fig, axes = plt.subplots(rows, 3, figsize=(15, 5.6 * rows + 0.4), squeeze=False)
     axes = axes.ravel()
     for i, (name, spec) in enumerate(chosen):
         shape = build(spec)
