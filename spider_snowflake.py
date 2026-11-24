@@ -148,21 +148,22 @@ def build_loop(p, ornate):
 
 
 # ---------------------------------------------------------------- spiders
-def spider_six(p, curves, pinwheel=False):
+def spider_six(p, curves, pinwheel=False, long=False):
     """Radially symmetric 6-leg spider. Legs sit between the spokes."""
-    ring1 = curves[0]
+    ring1 = curves[1] if long else curves[0]   # long legs cross ring 1 and land on ring 2
+    kr = 1.45 if long else 1.0                    # knee distance multiplier
     body = Point(0, 0).buffer(6.2, quad_segs=24)
     legs = []
     a = 120.0  # one leg between the 90 and 150 spokes; rotated x6
     if not pinwheel:
         tip = hit(ring1, a)
-        knee = pol(10.8, a)
+        knee = pol(10.8 * kr, a)
         legs.append(stroke([pol(5.0, a), knee], p["leg_w"] + 0.3))
         legs.append(stroke([knee, tip], p["leg_w"]))
         legs.append(Point(knee).buffer(p["knee_r"], quad_segs=12))
     else:
         tip = hit(ring1, a - 6)
-        knee = pol(11.5, a + 18)
+        knee = pol(11.5 * kr, a + 18)
         legs.append(stroke([pol(5.0, a), knee], p["leg_w"] + 0.3))
         legs.append(stroke([knee, tip], p["leg_w"]))
         legs.append(Point(knee).buffer(p["knee_r"], quad_segs=12))
@@ -172,9 +173,10 @@ def spider_six(p, curves, pinwheel=False):
     return solid, [cut]
 
 
-def spider_eight(p, curves):
+def spider_eight(p, curves, long=False):
     """Top-down 8-leg spider, mirror-symmetric, hanging head-down like an orb weaver."""
-    ring1 = curves[0]
+    ring1 = curves[1] if long else curves[0]
+    kr = 1.4 if long else 1.0
     sc = 0.9  # overall spider scale (leg tips always snap to the first ring)
     ceph = affinity.scale(Point(0, -3.2).buffer(1, quad_segs=24), 4.3, 4.9, origin=(0, -3.2))
     abdo = affinity.scale(Point(0, 6.2).buffer(1, quad_segs=24), 6.0, 7.0, origin=(0, 6.2))
@@ -188,7 +190,7 @@ def spider_eight(p, curves):
     legs = []
     for attach, knee, tip_deg in leg_defs:
         attach = (attach[0] * sc, attach[1] * sc)
-        knee = (knee[0] * sc, knee[1] * sc)
+        knee = (knee[0] * sc * kr, knee[1] * sc * kr)
         tip = hit(ring1, tip_deg)
         legs.append(stroke([attach, knee], p["leg_w"] + 0.3))
         legs.append(stroke([knee, tip], p["leg_w"]))
@@ -210,6 +212,12 @@ VARIANTS = [
     ("C_six_leg_pinwheel",  dict(spider="pinwheel", ornate=False)),
     ("D_eight_leg_classic", dict(spider="eight",    ornate=False)),
     ("E_eight_leg_ornate",  dict(spider="eight",    ornate=True)),
+    # round 2: no frost spikes / long legs that cross the first ring
+    ("F_eight_leg_ornate_nospikes", dict(spider="eight", ornate=True, spikes=False)),
+    ("G_eight_leg_long",            dict(spider="eight", ornate=False, long=True)),
+    ("H_eight_leg_long_ornate",     dict(spider="eight", ornate=True, spikes=False, long=True)),
+    ("I_pinwheel_long",             dict(spider="pinwheel", ornate=False, long=True)),
+    ("J_six_leg_ornate_nospikes",   dict(spider="six", ornate=True, spikes=False)),
 ]
 
 
@@ -218,11 +226,14 @@ def build(spec, p=BASE):
     parts = list(web)
     parts += build_arm_branches(p, spec["ornate"])
     if spec["ornate"]:
-        parts += build_frost_spikes(p, curves) + build_beads(p)
+        parts += build_beads(p)
+        if spec.get("spikes", True):
+            parts += build_frost_spikes(p, curves)
     if spec["spider"] == "eight":
-        spider, cuts = spider_eight(p, curves)
+        spider, cuts = spider_eight(p, curves, long=spec.get("long", False))
     else:
-        spider, cuts = spider_six(p, curves, pinwheel=(spec["spider"] == "pinwheel"))
+        spider, cuts = spider_six(p, curves, pinwheel=(spec["spider"] == "pinwheel"),
+                                  long=spec.get("long", False))
     loop, loop_hole = build_loop(p, spec["ornate"])
     shape = unary_union(parts + [spider, loop])
     shape = shape.difference(unary_union(cuts + [loop_hole]))
@@ -290,12 +301,16 @@ def draw(ax, shape, title):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default="ornament_output")
+    ap.add_argument("--variants", nargs="*", help="variant letters to build, e.g. D E F (default: all)")
+    ap.add_argument("--sheet", default="contact_sheet.png")
     args = ap.parse_args()
+    chosen = [v for v in VARIANTS if not args.variants or v[0].split("_")[0] in args.variants]
     os.makedirs(args.out, exist_ok=True)
 
-    fig, axes = plt.subplots(2, 3, figsize=(15, 10.5))
+    rows = math.ceil(len(chosen) / 3)
+    fig, axes = plt.subplots(rows, 3, figsize=(15, 5.25 * rows), squeeze=False)
     axes = axes.ravel()
-    for i, (name, spec) in enumerate(VARIANTS):
+    for i, (name, spec) in enumerate(chosen):
         shape = build(spec)
         notes = check(shape)
         print(f"{name}: " + ("OK" if not notes else "; ".join(notes)))
@@ -306,9 +321,10 @@ def main():
               f"volume={mesh.volume / 1000:.2f} cm^3")
         to_svg(shape, os.path.join(args.out, name + ".svg"))
         draw(axes[i], shape, name.replace("_", " "))
-    axes[-1].axis("off")
+    for ax in axes[len(chosen):]:
+        ax.axis("off")
     fig.tight_layout()
-    fig.savefig(os.path.join(args.out, "contact_sheet.png"), dpi=130, facecolor="white")
+    fig.savefig(os.path.join(args.out, args.sheet), dpi=130, facecolor="white")
     print("wrote", args.out)
 
 
