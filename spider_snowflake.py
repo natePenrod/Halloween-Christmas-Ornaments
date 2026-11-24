@@ -214,7 +214,10 @@ def spider_eight(p, curves, long=False):
     right = unary_union(legs)
     ceph = affinity.scale(ceph, sc, sc, origin=(0, 0))
     abdo = affinity.scale(abdo, sc, sc, origin=(0, 0))
-    solid = unary_union([ceph, abdo, right, mirror_x(right)])
+    # short hooked fangs below the eyes; 1.4 mm wide, ~1 mm notch between the tips
+    fang = stroke([(FANG_X, -6.4), (FANG_X - 0.1, -8.2), (FANG_X - 0.55, -9.1)], 1.4)
+    fangs = [fang, mirror_x(fang)] if FANGS else []
+    solid = unary_union([ceph, abdo, right, mirror_x(right)] + fangs)
     eyes = [Point(x * sc, -6.0 * sc).buffer(0.75, quad_segs=12) for x in (-1.4, 1.4)]
     star = unary_union([stroke([pol(-3.3, s), pol(3.3, s)], 1.25) for s in (90, 150, 210)])
     star = affinity.translate(star, 0, 6.2 * sc)
@@ -224,6 +227,8 @@ def spider_eight(p, curves, long=False):
 # long-leg shape for the 8-leg spider (right side; mirrored for the left)
 LONG_TIPS = (-80, -46, 34, 67)       # where each leg lands on ring 2 (degrees)
 LONG_BEND = (-0.40, -0.22, 0.22, 0.40)  # how far each knee pops out sideways
+FANGS = True
+FANG_X = 1.75                        # fang offset from the centre line
 KNEE_AT = 0.40                       # knee position along the leg (0 = body, 1 = tip)
 
 
