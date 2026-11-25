@@ -25,6 +25,7 @@ import trimesh
 import manifold3d as mf
 import matplotlib
 matplotlib.use("Agg")
+import marks as marklib
 import matplotlib.pyplot as plt
 from matplotlib.patches import PathPatch
 from matplotlib.path import Path
@@ -39,7 +40,7 @@ BASE = dict(
     branch_w=1.6,
     leg_w=1.8,
     knee_r=1.35,             # knee joint dot radius
-    thickness=3.0,
+    thickness=1.5,
     loop_outer=4.0,          # hanging loop outer radius
     loop_inner=2.0,          # hanging loop hole radius (4 mm hole)
     min_hole_w=1.2,          # warn about enclosed gaps narrower than this
@@ -173,10 +174,10 @@ def spider_six(p, curves, pinwheel=False, long=False):
     return solid, [cut]
 
 
-def spider_eight(p, curves, long=False):
+def spider_eight(p, curves, long=False, sc=0.9, mark="snowflake", pose=None):
     """Top-down 8-leg spider, mirror-symmetric, hanging head-down like an orb weaver."""
     ring1 = curves[1] if long else curves[0]
-    sc = 0.9  # overall spider scale (leg tips always snap to the first ring)
+    # sc = overall spider scale (0.9 = medium); leg tips always snap to a ring
     ceph = affinity.scale(Point(0, -3.2).buffer(1, quad_segs=24), 4.3, 4.9, origin=(0, -3.2))
     abdo = affinity.scale(Point(0, 6.2).buffer(1, quad_segs=24), 6.0, 7.0, origin=(0, 6.2))
     # (attach point, knee, tip angle) for the right-hand legs; head points to -y
@@ -186,14 +187,15 @@ def spider_eight(p, curves, long=False):
         ((4.0, -2.2), (11.5, 3.0), 20),
         ((3.0, -0.4), (9.0, 9.5), 58),     # back pair trails behind
     ]
+    tips_, bends_, knee_at = pose if pose else (LONG_TIPS, LONG_BEND, KNEE_AT)
     if long:
         # (attach, bend, tip angle): knee sits `bend` x leg-length off the straight
         # attach->tip line. Positive bends the knee toward the head (-y side of the leg).
         leg_defs = [
-            ((2.6, -6.6), LONG_BEND[0], LONG_TIPS[0]),
-            ((3.8, -4.6), LONG_BEND[1], LONG_TIPS[1]),
-            ((4.0, -2.2), LONG_BEND[2], LONG_TIPS[2]),
-            ((3.0, -0.4), LONG_BEND[3], LONG_TIPS[3]),
+            ((2.6, -6.6), bends_[0], tips_[0]),
+            ((3.8, -4.6), bends_[1], tips_[1]),
+            ((4.0, -2.2), bends_[2], tips_[2]),
+            ((3.0, -0.4), bends_[3], tips_[3]),
         ]
     legs = []
     for attach, knee, tip_deg in leg_defs:
@@ -205,7 +207,7 @@ def spider_eight(p, curves, long=False):
             n = np.array([d[1], -d[0]]) / np.linalg.norm(d)   # perpendicular, rotated clockwise
             if n[1] > 0:
                 n = -n                                         # make + point toward the head (-y)
-            knee = tuple(a + KNEE_AT * d + knee * np.linalg.norm(d) * n)
+            knee = tuple(a + knee_at * d + knee * np.linalg.norm(d) * n)
         else:
             knee = (knee[0] * sc, knee[1] * sc)
         legs.append(stroke([attach, knee], p["leg_w"] + 0.3))
@@ -213,17 +215,24 @@ def spider_eight(p, curves, long=False):
         legs.append(Point(knee).buffer(p["knee_r"], quad_segs=12))
     right = unary_union(legs)
     ceph = affinity.scale(ceph, sc, sc, origin=(0, 0))
-    abdo = affinity.scale(abdo, sc, sc, origin=(0, 0))
+    # abdomen + mark come from marks.py, designed at medium size and scaled with the spider
+    f = sc / 0.9
+
+    def place(g):
+        return affinity.translate(affinity.scale(g, f, f, origin=(0, 0)), 0, 6.2 * sc)
+
+    abdo = place(marklib.default_abdomen())
+    cuts = unary_union([place(g) for g in marklib.MARKS[mark]()]) if mark else Polygon()
+    mark_cuts = [] if cuts.is_empty else [marklib.make_printable(abdo, cuts)]
     # short hooked fangs below the eyes
-    fy = -6.4  # fang root, just under the eyes
+    fy = -8.1 * sc + 0.9  # fang root, just under the eyes
     fang = stroke([(FANG_X, fy), (FANG_X - 0.05, fy - FANG_LEN * 0.7),
                    (FANG_X - FANG_HOOK, fy - FANG_LEN)], FANG_W)
     fangs = [fang, mirror_x(fang)] if FANGS else []
     solid = unary_union([ceph, abdo, right, mirror_x(right)] + fangs)
+    solid = solid.buffer(0.25).buffer(-0.25)  # close pinholes where body parts meet
     eyes = [Point(x * sc, -6.0 * sc).buffer(0.75, quad_segs=12) for x in (-1.4, 1.4)]
-    star = unary_union([stroke([pol(-3.3, s), pol(3.3, s)], 1.25) for s in (90, 150, 210)])
-    star = affinity.translate(star, 0, 6.2 * sc)
-    return solid, eyes + [star]
+    return solid, eyes + mark_cuts
 
 
 # long-leg shape for the 8-leg spider (right side; mirrored for the left)
@@ -262,7 +271,8 @@ def build(spec, p=BASE):
         if spec.get("spikes", True):
             parts += build_frost_spikes(p, curves)
     if spec["spider"] == "eight":
-        spider, cuts = spider_eight(p, curves, long=spec.get("long", False))
+        spider, cuts = spider_eight(p, curves, long=spec.get("long", False),
+                                    sc=spec.get("sc", 0.9), mark=spec.get("mark", "snowflake"))
     else:
         spider, cuts = spider_six(p, curves, pinwheel=(spec["spider"] == "pinwheel"),
                                   long=spec.get("long", False))
