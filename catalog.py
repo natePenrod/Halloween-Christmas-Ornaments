@@ -29,38 +29,40 @@ THICKNESS = 1.5
 
 # ---------------------------------------------------------------- size classes
 # f = scale of the layout vs. the original 'H' ornament (tip radius 42 mm)
+# f  = overall layout scale (spoke tip radius = 42 mm * f)
+# sf = spider scale (fixed-width legs need a big enough spider to read as legs)
+# r_out = outer web ring radius in mm; the first ring is sized to the spider
 SIZES = {
-    "S": dict(f=0.78, rings=2),
-    "M": dict(f=1.00, rings=3),
-    "L": dict(f=1.30, rings=4),
+    "S": dict(f=0.78, sf=0.90, rings=2, r_out=22.0),
+    "M": dict(f=1.00, sf=1.00, rings=3, r_out=29.0),
+    "L": dict(f=1.30, sf=1.30, rings=3, r_out=39.0),
 }
 
 # ---------------------------------------------------------------- leg poses
 POSES = {
     "relaxed": ((-80, -46, 34, 67), (-0.40, -0.22, 0.22, 0.40), 0.40),   # the original H
     "crouched": ((-78, -45, 35, 69), (-0.47, -0.27, 0.27, 0.47), 0.40),  # sharper knees
-    "sprawled": ((-84, -50, 30, 63), (-0.34, -0.18, 0.18, 0.34), 0.42),  # wider, flatter stance
 }
 
 # ---------------------------------------------------------------- the catalog
 #   id     size mark            arm         tip       sag   beads  pose
 CATALOG = [
-    ("S1", "S", "snowflake",    "classic",   "hex",     0.12, False, "sprawled"),
-    ("S2", "S", "hourglass",    "double",    "bead",    0.08, True,  "sprawled"),
-    ("S3", "S", "crescent",     "sparse",    "diamond", 0.15, False, "sprawled"),
-    ("S4", "S", "tree",         "feathered", "vee",     0.10, False, "sprawled"),
-    ("S5", "S", "snowman_wide", "classic",   "fork",    0.14, True,  "sprawled"),
-    ("S6", "S", "snowflake",    "double",    "diamond", 0.12, False, "sprawled"),
+    ("S1", "S", "snowflake",    "classic",   "hex",     0.12, False, "relaxed"),
+    ("S2", "S", "hourglass",    "double",    "bead",    0.08, True,  "relaxed"),
+    ("S3", "S", "crescent",     "sparse",    "diamond", 0.15, False, "relaxed"),
+    ("S4", "S", "tree",         "feathered", "vee",     0.10, False, "relaxed"),
+    ("S5", "S", "snowman_wide", "classic",   "fork",    0.14, True,  "relaxed"),
+    ("S6", "S", "snowflake",    "double",    "diamond", 0.12, False, "relaxed"),
     ("M1", "M", "snowflake",    "feathered", "hex",     0.12, True,  "relaxed"),
     ("M2", "M", "hourglass",    "sparse",    "fork",    0.16, False, "crouched"),
     ("M3", "M", "crescent",     "classic",   "bead",    0.10, True,  "relaxed"),
-    ("M4", "M", "star_twinkle", "double",    "vee",     0.12, False, "sprawled"),
+    ("M4", "M", "star_twinkle", "double",    "vee",     0.12, False, "relaxed"),
     ("M5", "M", "tree",         "sparse",    "hex",     0.08, True,  "crouched"),
-    ("M6", "M", "snowman_wide", "feathered", "diamond", 0.14, False, "sprawled"),
-    ("L1", "L", "hourglass",    "feathered", "vee",     0.10, True,  "sprawled"),
+    ("M6", "M", "snowman_wide", "feathered", "diamond", 0.14, False, "crouched"),
+    ("L1", "L", "hourglass",    "feathered", "vee",     0.10, True,  "crouched"),
     ("L2", "L", "crescent",     "double",    "hex",     0.14, False, "crouched"),
     ("L3", "L", "star_twinkle", "classic",   "diamond", 0.12, True,  "relaxed"),
-    ("L4", "L", "tree",         "double",    "fork",    0.16, True,  "sprawled"),
+    ("L4", "L", "tree",         "double",    "fork",    0.16, True,  "relaxed"),
     ("L5", "L", "snowman_wide", "sparse",    "bead",    0.10, True,  "relaxed"),
     ("L6", "L", "star_twinkle", "feathered", "fork",    0.12, False, "crouched"),
 ]
@@ -70,9 +72,9 @@ COS60, SIN60 = 0.5, math.sqrt(3) / 2
 
 
 # ---------------------------------------------------------------- web geometry
-def ring_radii(f, n):
-    """First ring sized for the spider; outer ring at the original H's outer ring."""
-    r1, r_out = 18.0 * f, 29.0 * f if n > 2 else 23.5 * f
+def ring_radii(sf, n, r_out):
+    """First ring sized for the spider (legs cross it and land on ring 2); the rest evenly spaced."""
+    r1 = 18.0 * sf
     return tuple(r1 + (r_out - r1) * k / (n - 1) for k in range(n))
 
 
@@ -148,7 +150,7 @@ def build_design(row):
     """Build a design, nudging the leg landing angles if needed to avoid narrow gaps."""
     pose = POSES[row[7]]
     # on small ornaments the two middle legs can crowd each other; soften their knees if needed
-    for mid in (1.0, 0.6, 0.3):
+    for mid in (1.0,):  # softening the middle knees made them read as a crossbar; not used
         bends = (pose[1][0], pose[1][1] * mid, pose[1][2] * mid, pose[1][3])
         for nudge in LEG_NUDGES:
             tips = tuple(t + d for t, d in zip(pose[0], nudge))
@@ -164,13 +166,13 @@ def _build(row, pose):
     f = sz["f"]
     p = dict(ss.BASE)
     p["tip_r"] = 42.0 * f
-    p["rings"] = ring_radii(f, sz["rings"])
+    p["rings"] = ring_radii(sz["sf"], sz["rings"], sz["r_out"])
     p["sag"] = sag
 
     web, curves = ss.build_web(p)
     parts = list(web)
     r0, tip = p["rings"][-1], p["tip_r"]
-    arm_geom = unary_union(arm_branches(arm, r0, tip, size == "L"))
+    arm_geom = unary_union(arm_branches(arm, r0, tip, large=False))  # extra large-size branch crowded the arms
     tip_geom = unary_union(tip_feature(tip_style, tip))
     # the top arm carries the hanging loop instead of a tip feature
     parts.append(arm_geom)
@@ -179,7 +181,7 @@ def _build(row, pose):
     if beads:
         parts += [Point(pol(r, a)).buffer(1.5, quad_segs=12) for r in p["rings"][1:] for a in SPOKES]
 
-    spider, cuts = ss.spider_eight(p, curves, long=True, sc=0.9 * f, mark=mark, pose=pose)
+    spider, cuts = ss.spider_eight(p, curves, long=True, sc=0.9 * sz["sf"], mark=mark, pose=pose)
     loop, loop_hole = ss.build_loop(p, False)
     shape = unary_union(parts + [spider, loop]).difference(unary_union(cuts + [loop_hole]))
     shape = shape.buffer(0).simplify(0.01)
