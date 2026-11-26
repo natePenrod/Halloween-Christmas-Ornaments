@@ -33,7 +33,7 @@ THICKNESS = 1.5
 # sf = spider scale (fixed-width legs need a big enough spider to read as legs)
 # r_out = outer web ring radius in mm; the first ring is sized to the spider
 SIZES = {
-    "S": dict(f=0.78, sf=0.90, rings=2, r_out=22.0),
+    "S": dict(f=0.82, sf=0.90, rings=2, r_out=20.5),
     "M": dict(f=1.00, sf=1.00, rings=3, r_out=29.0),
     "L": dict(f=1.30, sf=1.30, rings=3, r_out=39.0),
 }
@@ -47,24 +47,25 @@ POSES = {
 # ---------------------------------------------------------------- the catalog
 #   id     size mark            arm         tip       sag   beads  pose
 CATALOG = [
-    ("S1", "S", "snowflake",    "classic",   "hex",     0.12, False, "relaxed"),
-    ("S2", "S", "hourglass",    "double",    "bead",    0.08, True,  "relaxed"),
-    ("S3", "S", "crescent",     "sparse",    "diamond", 0.15, False, "relaxed"),
-    ("S4", "S", "tree",         "feathered", "vee",     0.10, False, "relaxed"),
-    ("S5", "S", "snowman_wide", "classic",   "fork",    0.14, True,  "relaxed"),
-    ("S6", "S", "snowflake",    "double",    "diamond", 0.12, False, "relaxed"),
-    ("M1", "M", "snowflake",    "feathered", "hex",     0.12, True,  "relaxed"),
-    ("M2", "M", "hourglass",    "sparse",    "fork",    0.16, False, "crouched"),
-    ("M3", "M", "crescent",     "classic",   "bead",    0.10, True,  "relaxed"),
-    ("M4", "M", "star_twinkle", "double",    "vee",     0.12, False, "relaxed"),
-    ("M5", "M", "tree",         "sparse",    "hex",     0.08, True,  "crouched"),
-    ("M6", "M", "snowman_wide", "feathered", "diamond", 0.14, False, "crouched"),
-    ("L1", "L", "hourglass",    "feathered", "vee",     0.10, True,  "crouched"),
-    ("L2", "L", "crescent",     "double",    "hex",     0.14, False, "crouched"),
-    ("L3", "L", "star_twinkle", "classic",   "diamond", 0.12, True,  "relaxed"),
-    ("L4", "L", "tree",         "double",    "fork",    0.16, True,  "relaxed"),
-    ("L5", "L", "snowman_wide", "sparse",    "bead",    0.10, True,  "relaxed"),
-    ("L6", "L", "star_twinkle", "feathered", "fork",    0.12, False, "crouched"),
+    # id   size mark            arm          tip        sag   beads  pose        frost spikes
+    ("S1", "S", "snowflake",    "classic",   "bead",     0.12, False, "relaxed",  True),
+    ("S2", "S", "hourglass",    "sparse",    "diamond",  0.08, True,  "relaxed",  False),
+    ("S3", "S", "crescent",     "feathered", "vee",      0.15, True,  "relaxed",  True),
+    ("S4", "S", "tree",         "classic",   "hex_ring", 0.10, False, "relaxed",  False),
+    ("S5", "S", "snowman_wide", "sparse",    "vee",      0.14, False, "relaxed",  True),
+    ("S6", "S", "snowflake",    "feathered", "diamond",  0.12, True,  "relaxed",  False),
+    ("M1", "M", "snowflake",    "feathered", "bead",     0.12, True,  "relaxed",  False),
+    ("M2", "M", "hourglass",    "classic",   "diamond",  0.16, False, "crouched", True),
+    ("M3", "M", "crescent",     "sparse",    "hex_ring", 0.10, True,  "relaxed",  False),
+    ("M4", "M", "star_twinkle", "classic",   "vee",      0.12, True,  "crouched", True),
+    ("M5", "M", "tree",         "feathered", "hex_ring", 0.08, False, "relaxed",  False),
+    ("M6", "M", "snowman_wide", "sparse",    "bead",     0.14, False, "crouched", True),
+    ("L1", "L", "hourglass",    "sparse",    "hex_ring", 0.10, False, "crouched", True),
+    ("L2", "L", "crescent",     "feathered", "vee",      0.14, True,  "relaxed",  False),
+    ("L3", "L", "star_twinkle", "classic",   "diamond",  0.12, False, "relaxed",  True),
+    ("L4", "L", "tree",         "feathered", "bead",     0.16, True,  "crouched", False),
+    ("L5", "L", "snowman_wide", "classic",   "vee",      0.10, True,  "relaxed",  True),
+    ("L6", "L", "star_twinkle", "sparse",    "bead",     0.12, False, "crouched", False),
 ]
 
 BRANCH_W = 1.6
@@ -83,36 +84,71 @@ def vee(r, length, w=BRANCH_W):
     return [stroke([(0, r), (s * length * SIN60, r + length * COS60)], w) for s in (1, -1)]
 
 
-def feathered_vee(r, length):
-    """Side branches that carry their own small twigs, like a dendrite crystal."""
+def feathered_vee(r, length, next_base=None):
+    """Side branches that carry their own small twig, like a dendrite crystal. The twig sits
+    far enough out along the branch to stay clear of the arm, and if another branch sits
+    above (base at next_base), the twig is shortened to keep a clear gap to it."""
     parts = vee(r, length)
+    bx, by = length * 0.72 * SIN60, r + length * 0.72 * COS60
+    twig = 0.22 * length
+    if next_base is not None:
+        # height of the upper branch's centre line at this x, minus the clearance needed
+        # (gap + half widths of twig and branch), measured perpendicular to that branch
+        y_branch = next_base + bx * COS60 / SIN60
+        clear = (1.0 + 0.75 + BRANCH_W / 2) / SIN60
+        twig = min(twig, max(1.0, y_branch - clear - by))
     for s in (1, -1):
-        bx, by = s * length * 0.55 * SIN60, r + length * 0.55 * COS60
-        twig = 0.32 * length
-        # twig points outward along the arm direction (parallel to the main arm)
-        parts.append(stroke([(bx, by), (bx, by + twig)], 1.5))
+        parts.append(stroke([(s * bx, by), (s * bx, by + twig)], 1.5))   # parallel to the main arm
     return parts
 
 
-def arm_branches(style, r0, tip, large):
-    """Side branches between the outer ring (r0) and the tip, for one arm along +y."""
-    span = tip - r0
+# Where each tip feature starts, measured down from the arm tip (mm) - i.e. the tip
+# feature's own "base" position along the arm, used as the last of the evenly spaced features.
+HEX_RING_SHIFT = 0.0   # ring centre relative to the arm tip; outer point lands ~1.6 mm past the tip,
+                        # in line with the other tips (was +2.6, which made the arm ~4 mm longer)
+HEX_RING_INNER = 1.27   # inner vertex radius: 1.5 mm walls (matches the twigs), ~2.2 mm hole
+TIP_BASE = {"hex": 2.9, "bead": 2.3, "diamond": 0.8 + 2.2 * 1.2, "vee": 1.6, "fork": 2.0,
+            "hex_ring": 3.0 - HEX_RING_SHIFT, "trident": 2.2, "star6": 1.5}
+
+
+NEST_GAP = 1.0   # clearance between the cradling V and the tip feature it holds
+
+
+def nest_vee(tip_style, tip, span):
+    """Base position and branch length for a V that cradles the tip feature: as high up the
+    arm as it can sit while keeping NEST_GAP clear of the tip shape, with branches reaching
+    about level with the tip shape's centre."""
+    shape = unary_union(tip_feature(tip_style, tip))
+    cy = shape.centroid.y
+    lo = shape.bounds[1]
+    b = lo
+    while b > tip - span:
+        length = min(max(2.0 * (cy - b), 2.4), 0.45 * span)
+        if unary_union(vee(b, length)).distance(shape) >= NEST_GAP:
+            return b, length
+        b -= 0.1
+    return b, 2.4
+
+
+def arm_branches(style, r0, tip, large=False, tip_style="vee"):
+    """Side branches for one arm along +y. Every feature along the arm - outer ring, each
+    branch, and the tip feature - is evenly spaced, so the arm reads as one rhythm.
+    Branch lengths taper toward the tip."""
+    t_base = tip - TIP_BASE[tip_style]
+    span = t_base - r0
     parts = []
-    if style == "classic":
-        parts += vee(r0 + 0.22 * span, 0.46 * span) + vee(r0 + 0.58 * span, 0.32 * span)
-        if large:
-            parts += vee(r0 + 0.84 * span, 0.16 * span + 0.8)
-    elif style == "double":
-        n = 4 if large else 3
-        for k in range(n):
-            parts += vee(r0 + span * (0.2 + 0.62 * k / (n - 1)), 0.26 * span)
-    elif style == "sparse":
-        parts += vee(r0 + 0.5 * span, 0.42 * span)
-        if large:
-            parts += vee(r0 + 0.2 * span, 0.18 * span + 1.0)
-    elif style == "feathered":
-        parts += feathered_vee(r0 + 0.24 * span, 0.55 * span)
-        parts += vee(r0 + 0.70 * span, 0.24 * span)
+    if style == "classic":           # two branches, long then shorter
+        d = span / 3
+        parts += vee(r0 + d, 0.55 * span) + vee(r0 + 2 * d, 0.36 * span)
+    elif style == "sparse":          # one long branch at the midpoint
+        d = span / 2
+        parts += vee(r0 + d, 0.50 * span)
+    elif style == "feathered":       # twigged main branch, then a top V that cradles the tip feature
+        top_b, top_len = nest_vee(tip_style, tip, span)
+        d_min = (1.0 + BRANCH_W) / SIN60 + 0.1   # parallel branches keep a 1 mm gap
+        main = min(r0 + (top_b - r0) / 2, top_b - d_min)
+        parts += feathered_vee(main, 0.60 * span, next_base=top_b)
+        parts += vee(top_b, top_len)
     return parts
 
 
@@ -122,12 +158,33 @@ def tip_feature(style, tip):
     if style == "bead":
         return [Point(0, tip - 0.4).buffer(1.9, quad_segs=24)]
     if style == "diamond":
-        return [Polygon([(0, tip + 1.4), (1.6, tip - 0.8), (0, tip - 3.0), (-1.6, tip - 0.8)])]
+        k = DIAMOND_SCALE   # scaled about its centre (tip - 0.8)
+        return [Polygon([(0, tip - 0.8 + 2.2 * k), (1.6 * k, tip - 0.8), (0, tip - 0.8 - 2.2 * k), (-1.6 * k, tip - 0.8)])]
     if style == "vee":
         return vee(tip - 1.6, 2.6)
     if style == "fork":
         return [stroke([(0, tip - 2.0), (s * 1.6, tip + 0.6)], 1.5) for s in (1, -1)]
+    if style == "hex_ring":   # hollow hexagon forming the end of the arm
+        c = tip + HEX_RING_SHIFT
+        return [hexagon(0, c, 3.0).difference(hexagon(0, c, HEX_RING_INNER))]
+    if style == "trident":    # arm continues past two angled side prongs
+        base = tip - 2.2
+        side = [stroke([(0, base), (s * 2.6 * math.sin(math.radians(35)),
+                                    base + 2.6 * math.cos(math.radians(35)))], 1.5) for s in (1, -1)]
+        return side + [stroke([(0, tip), (0, tip + 1.4)], 1.6)]
+    if style == "star6":      # small solid six-point star, like a tiny crystal
+        pts = [pol(2.7 if k % 2 == 0 else 1.25, 90 + k * 30) for k in range(12)]
+        return [affinity.translate(Polygon(pts), 0, tip + 0.4)]
     raise ValueError(style)
+
+
+DIAMOND_SCALE = 1.2   # 1.0 = original diamond
+TIP_STYLES = ["hex", "bead", "diamond", "vee", "fork", "hex_ring", "trident", "star6"]
+
+
+def frost_spikes(p, curves):
+    """Short spikes pointing out from the middle of each outer-ring strand, capped with a tiny hexagon."""
+    return ss.build_frost_spikes(p, curves)
 
 
 # Small nudges (degrees) to each leg's landing angle, tried in order until the design has
@@ -161,23 +218,28 @@ def build_design(row):
 
 
 def _build(row, pose):
-    did, size, mark, arm, tip_style, sag, beads, _ = row
+    did, size, mark, arm, tip_style, sag, beads = row[:7]
+    spikes = row[8] if len(row) > 8 else False
     sz = SIZES[size]
     f = sz["f"]
     p = dict(ss.BASE)
     p["tip_r"] = 42.0 * f
     p["rings"] = ring_radii(sz["sf"], sz["rings"], sz["r_out"])
     p["sag"] = sag
+    if tip_style == "hex_ring":   # arm stops at the ring's inner edge so it doesn't poke into the hole
+        p["spoke_end"] = p["tip_r"] + HEX_RING_SHIFT - HEX_RING_INNER - ss.BASE["spoke_w"] / 2
 
     web, curves = ss.build_web(p)
     parts = list(web)
     r0, tip = p["rings"][-1], p["tip_r"]
-    arm_geom = unary_union(arm_branches(arm, r0, tip, large=False))  # extra large-size branch crowded the arms
+    arm_geom = unary_union(arm_branches(arm, r0, tip, tip_style=tip_style))
     tip_geom = unary_union(tip_feature(tip_style, tip))
     # the top arm carries the hanging loop instead of a tip feature
     parts.append(arm_geom)
     for k in range(1, 6):
         parts.append(affinity.rotate(unary_union([arm_geom, tip_geom]), k * 60, origin=(0, 0)))
+    if spikes:
+        parts += frost_spikes(p, curves)
     if beads:
         parts += [Point(pol(r, a)).buffer(1.5, quad_segs=12) for r in p["rings"][1:] for a in SPOKES]
 
@@ -260,7 +322,8 @@ def main():
         for row, shape, w, h in group:
             cx = (shape.bounds[0] + shape.bounds[2]) / 2
             shifted = affinity.translate(shape, -cx, -shape.bounds[1])
-            label = f"{row[0]}  {row[2].replace('_', ' ')}\n{row[3]} / {row[4]} / {row[7]}"
+            label = (f"{row[0]}  {row[2].replace('_', ' ')}\n{row[3]} / {row[4].replace('_', ' ')}"
+                     + (" / frost" if len(row) > 8 and row[8] else ""))
             draw(ax, shifted, x + w / 2, label)
             x += w + 8
         ax.set_aspect("equal")

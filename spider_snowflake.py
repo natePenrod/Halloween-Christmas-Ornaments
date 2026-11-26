@@ -96,8 +96,11 @@ def build_web(p):
     for c in curves:
         parts.append(c.buffer(p["ring_w"] / 2, quad_segs=12))
     # spokes start at the first ring: the hub belongs to the spider
+    # p["spoke_end"] lets a tip style stop the arm short of the tip (the top arm always
+    # runs to the tip, because it carries the hanging loop)
     for a in SPOKES:
-        parts.append(stroke([pol(p["rings"][0], a), pol(p["tip_r"], a)], p["spoke_w"]))
+        end = p["tip_r"] if a == 90 else p.get("spoke_end", p["tip_r"])
+        parts.append(stroke([pol(p["rings"][0], a), pol(end, a)], p["spoke_w"]))
     return parts, curves
 
 
