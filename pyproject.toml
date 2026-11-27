@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "printlib"
+version = "0.1.0"
+description = "Shared tools for flat, printable cut-out designs"
+requires-python = ">=3.10"
+dependencies = [
+    "numpy",
+    "shapely",
+    "trimesh",
+    "manifold3d",
+    "matplotlib",
+]
+
+[tool.setuptools]
+packages = ["printlib"]

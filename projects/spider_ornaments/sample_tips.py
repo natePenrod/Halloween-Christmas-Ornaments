@@ -16,12 +16,17 @@ import os
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
-from matplotlib.patches import PathPatch
-from matplotlib.path import Path
 from shapely.geometry import box
 from shapely import affinity
 
 import catalog as C
+import printlib
+from printlib import geom_patch as patch
+
+
+def narrow_gaps(shape, win):
+    """Gaps under MIN_GAP between neighbouring features, inside the crop window."""
+    return printlib.narrow_gaps(shape, win, MIN_GAP)
 
 MIN_GAP = 1.0          # mm; gaps narrower than this are flagged
 ARMS = ["classic", "sparse", "feathered"]
@@ -36,25 +41,6 @@ def arm_view(arm, tip, size):
     r_out, tip_r = p["rings"][-1], p["tip_r"]
     win = box(-0.46 * tip_r, r_out * 0.80, 0.46 * tip_r, tip_r + 7.0)
     return shape, win
-
-
-def narrow_gaps(shape, win):
-    g = MIN_GAP / 2
-    closed = shape.buffer(g, quad_segs=8).buffer(-g, quad_segs=8)
-    gaps = closed.difference(shape).intersection(win)
-    parts = [gaps] if gaps.geom_type == "Polygon" else list(getattr(gaps, "geoms", []))
-    return [x for x in parts if x.geom_type == "Polygon" and x.area > 0.6]
-
-
-def patch(g, color):
-    polys = [g] if g.geom_type == "Polygon" else [x for x in g.geoms if x.geom_type == "Polygon"]
-    verts, codes = [], []
-    for poly in polys:
-        for ring in [poly.exterior] + list(poly.interiors):
-            c = list(ring.coords)
-            verts += c
-            codes += [Path.MOVETO] + [Path.LINETO] * (len(c) - 2) + [Path.CLOSEPOLY]
-    return PathPatch(Path(verts, codes), facecolor=color, edgecolor="none")
 
 
 def main():

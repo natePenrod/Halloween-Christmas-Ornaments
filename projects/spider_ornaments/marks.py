@@ -11,7 +11,7 @@ Stencil rule: cuts are holes, so any solid region fully enclosed by a cut would
 fall out. Detail inside a hole has to be a "bridge" of material that touches the
 hole's edge - e.g. the ring of material around the bow's knot, or the gift ribbon.
 
-make_printable() is applied after scaling to the final size, so every mark is
+printlib.make_printable() is applied after scaling to the final size, so every mark is
 automatically adjusted for minimum material width and minimum hole width.
 """
 import math
@@ -20,72 +20,13 @@ from shapely.geometry import Point, Polygon, LineString, box
 from shapely.ops import unary_union
 from shapely import affinity
 
-MIN_MATERIAL = 1.2   # mm, narrowest strip of plastic allowed inside the abdomen
-MIN_HOLE = 0.9       # mm, narrower hole slivers are trimmed (they'd bridge shut anyway)
-
-
-def _stroke(pts, w):
-    return LineString(pts).buffer(w / 2, quad_segs=12)
-
-
-def _ellipse(cx, cy, rx, ry, rot=0):
-    e = affinity.scale(Point(cx, cy).buffer(1, quad_segs=32), rx, ry, origin=(cx, cy))
-    return affinity.rotate(e, rot, origin=(cx, cy)) if rot else e
-
-
-def _mirror(g):
-    return affinity.scale(g, xfact=-1, yfact=1, origin=(0, 0))
-
-
-def _sym(g):
-    """Union of a shape and its left/right mirror image."""
-    return unary_union([g, _mirror(g)])
-
-
-def _sym_poly(right_half):
-    """Closed mirror-symmetric polygon from its right-hand outline (top to bottom, x >= 0)."""
-    left = [(-x, y) for x, y in reversed(right_half) if x > 0]
-    return Polygon(right_half + left)
-
-
-def _vesica(cx, cy, length, width, angle_deg):
-    """Pointed leaf shape, long axis along +y, rotated by angle_deg, centred at (cx, cy)."""
-    h, a = length / 2, width / 2
-    r = (h * h + a * a) / (2 * a)
-    lens = Point(-(r - a), 0).buffer(r, quad_segs=48).intersection(Point(r - a, 0).buffer(r, quad_segs=48))
-    return affinity.translate(affinity.rotate(lens, angle_deg, origin=(0, 0)), cx, cy)
+from printlib import (MIN_MATERIAL, MIN_HOLE, make_printable,
+                      stroke as _stroke, ellipse as _ellipse, mirror as _mirror, sym as _sym,
+                      sym_poly as _sym_poly, vesica as _vesica)
 
 
 def default_abdomen():
     return _ellipse(0, 0, 5.4, 6.3)
-
-
-def _contacts(piece, solid):
-    """Number of separate places where a thin piece joins the solid material."""
-    touch = piece.buffer(0.08, quad_segs=4).intersection(solid)
-    return len(getattr(touch, "geoms", [touch])) if not touch.is_empty else 0
-
-
-def make_printable(abdomen, holes):
-    """Widen plastic that would be thinner than MIN_MATERIAL and drop hole slivers under MIN_HOLE.
-
-    A thin piece of plastic joined to the rest at TWO or more places is a bridge or a
-    narrow margin (e.g. between two holes, or between a hole and the abdomen edge): the
-    holes are pulled back to widen it. A thin piece joined at ONE place is just the tip of
-    a wedge (like the notch between tree tiers) - every wedge narrows to a point, it prints
-    as a slightly rounded tip, and widening it would only chew into the design, so it is left.
-    """
-    r = MIN_MATERIAL / 2
-    holes = holes.intersection(abdomen)
-    mat = abdomen.difference(holes)
-    opened = mat.buffer(-r, quad_segs=8).buffer(r, quad_segs=8)
-    thin = mat.difference(opened)
-    strips = [g for g in getattr(thin, "geoms", [thin])
-              if g.area > 0.2 and _contacts(g, opened) != 1]
-    if strips:
-        holes = holes.difference(unary_union(strips).buffer(r * 0.9, quad_segs=8))
-    h = MIN_HOLE / 2
-    return holes.buffer(-h, quad_segs=8).buffer(h, quad_segs=8)
 
 
 # ------------------------------------------------------------------ keepers

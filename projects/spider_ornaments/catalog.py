@@ -8,7 +8,7 @@ abdomen mark. Strand widths, the hanging loop and spider details stay at fixed r
 sizes, so large ornaments come out lacier and small ones bolder.
 
 Outputs (in --out):  <id>.stl, <id>.svg, catalog_sheet.png (true relative scale)
-Requires:  pip install numpy shapely trimesh matplotlib manifold3d
+Requires:  printlib (pip install -e . from the repository root)
 Usage:     python catalog.py [--out catalog_output] [--only S1 M3 ...]
 """
 import argparse
@@ -23,7 +23,8 @@ from shapely.ops import unary_union
 from shapely import affinity
 
 import spider_snowflake as ss
-from spider_snowflake import stroke, hexagon, pol, SPOKES
+from spider_snowflake import SPOKES
+from printlib import stroke, hexagon, pol, fill_pinholes, narrow_holes, to_stl, to_svg, geom_patch
 
 THICKNESS = 1.5
 
@@ -193,16 +194,6 @@ LEG_NUDGES = [(0, 0, 0, 0), (0, -4, 4, 0), (4, 0, 0, 0), (4, -4, 4, 0), (0, -7, 
               (4, -7, 7, -3), (6, -5, 5, 3), (-3, -5, 5, 3), (6, -9, 9, 0), (8, -6, 6, -4)]
 
 
-def fill_pinholes(shape, min_area=0.3):
-    """Holes this small would close up on the printer anyway - make them solid."""
-    keep = [r for r in shape.interiors if Polygon(r).area >= min_area]
-    return Polygon(shape.exterior, keep)
-
-
-def narrow_holes(shape, min_w=1.2):
-    return [r for r in shape.interiors if Polygon(r).buffer(-min_w / 2).is_empty]
-
-
 def build_design(row):
     """Build a design, nudging the leg landing angles if needed to avoid narrow gaps."""
     pose = POSES[row[7]]
@@ -253,15 +244,8 @@ def _build(row, pose):
 
 
 def draw(ax, shape, x0, label):
-    from matplotlib.patches import PathPatch
-    from matplotlib.path import Path
     g = affinity.translate(shape, x0, 0)
-    verts, codes = [], []
-    for ring in [g.exterior] + list(g.interiors):
-        c = list(ring.coords)
-        verts += c
-        codes += [Path.MOVETO] + [Path.LINETO] * (len(c) - 2) + [Path.CLOSEPOLY]
-    ax.add_patch(PathPatch(Path(verts, codes), facecolor="#2b2b2b", edgecolor="none"))
+    ax.add_patch(geom_patch(g))
     minx, miny, maxx, maxy = g.bounds
     ax.text((minx + maxx) / 2, miny - 4, label, ha="center", va="top", fontsize=9)
 
@@ -281,8 +265,8 @@ def main():
         if shape.geom_type != "Polygon":
             raise SystemExit(f"{row[0]}: not one piece")
         name = "_".join([row[0], row[2], row[3], row[4]])
-        mesh = ss.to_stl(shape, os.path.join(args.out, name + ".stl"), THICKNESS)
-        ss.to_svg(shape, os.path.join(args.out, name + ".svg"))
+        mesh = to_stl(shape, os.path.join(args.out, name + ".stl"), THICKNESS)
+        to_svg(shape, os.path.join(args.out, name + ".svg"))
         w, h = shape.bounds[2] - shape.bounds[0], shape.bounds[3] - shape.bounds[1]
         print(f"{name:40s} {w:5.1f} x {h:5.1f} mm  watertight={mesh.is_watertight}  "
               + ("OK" if not notes else "; ".join(notes)))

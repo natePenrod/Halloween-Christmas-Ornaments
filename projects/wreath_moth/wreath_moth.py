@@ -9,7 +9,7 @@ Same printing rules as the spider ornaments: one flat piece, 1.5 mm thick, plast
 at least 1.2 mm wide, cut gaps at least 1.0 mm wide.
 
 Outputs (in --out): wreath_<variant>.stl / .svg and wreath_preview.png
-Requires: pip install numpy shapely trimesh matplotlib manifold3d
+Requires: printlib (pip install -e . from the repository root)
 """
 import argparse
 import math
@@ -18,54 +18,20 @@ import os
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
-from matplotlib.patches import PathPatch
-from matplotlib.path import Path
 from shapely.geometry import Point, Polygon, LineString, box
 from shapely.ops import unary_union, nearest_points
 from shapely import affinity
 
-import spider_snowflake as ss
-from marks import make_printable
+from printlib import (make_printable, fill_pinholes as _fill_pinholes, drop_specks, solid_outline,
+                      stroke, mirror, sym, place, smooth, arc as _arc, report, to_stl, to_svg, draw_shape)
+
+
+def fill_pinholes(shape):
+    # wreath also fills small pockets narrower than 1 mm (e.g. where a wing tip meets a leaf)
+    return _fill_pinholes(shape, small_area=4.0)
 
 THICKNESS = 1.5
 GAP = 1.0          # width of the cut lines that outline overlapping leaves / the moth
-
-
-def drop_specks(g, min_area=0.5):
-    """Remove zero-size slivers left where cut lines meet."""
-    if g.geom_type == "Polygon":
-        return g
-    return unary_union([p for p in g.geoms if p.area >= min_area])
-
-
-def fill_pinholes(shape, min_area=0.3, small_area=4.0):
-    """Holes that would close up on the printer anyway - pinholes, and small pockets
-    narrower than 1 mm (e.g. where a wing tip meets a leaf) - are made solid."""
-    if shape.geom_type != "Polygon":
-        return shape
-    keep = []
-    for r in shape.interiors:
-        h = Polygon(r)
-        if h.area < min_area or (h.area < small_area and h.buffer(-0.5).is_empty):
-            continue
-        keep.append(r)
-    return Polygon(shape.exterior, keep)
-
-
-def stroke(pts, w):
-    return LineString(pts).buffer(w / 2, quad_segs=12)
-
-
-def mirror(g):
-    return affinity.scale(g, xfact=-1, yfact=1, origin=(0, 0))
-
-
-def sym(g):
-    return unary_union([g, mirror(g)])
-
-
-def place(g, x, y, ang):
-    return affinity.translate(affinity.rotate(g, ang, origin=(0, 0)), x, y)
 
 
 # ---------------------------------------------------------------- holly
@@ -132,19 +98,6 @@ def wreath(R, n=28, tilt=34.0, leaf_len=22.0, leaf_w=10.0, band_w=3.0, row_off=3
     return acc.buffer(0)
 
 
-def smooth(poly, iterations=3):
-    """Chaikin corner cutting: rounds a hand-placed outline into smooth curves."""
-    pts = list(poly.exterior.coords)[:-1]
-    for _ in range(iterations):
-        new = []
-        for k in range(len(pts)):
-            p, q = pts[k], pts[(k + 1) % len(pts)]
-            new += [(0.75 * p[0] + 0.25 * q[0], 0.75 * p[1] + 0.25 * q[1]),
-                    (0.25 * p[0] + 0.75 * q[0], 0.25 * p[1] + 0.75 * q[1])]
-        pts = new
-    return Polygon(pts)
-
-
 # ---------------------------------------------------------------- death's-head hawkmoth
 # Drawn head-up, thorax centred on the origin, millimetres at scale 1.
 FOREWING = [(6.0, 4.5), (16, 9.5), (28, 14.5), (38, 18.5), (44.5, 20.8), (43.2, 16.2), (40.5, 10.8),
@@ -158,11 +111,6 @@ def skull_thorax():
     cranium = affinity.scale(Point(0, 1.2).buffer(1, quad_segs=32), 7.6, 6.6, origin=(0, 1.2))
     jaw = box(-5.0, -8.0, 5.0, -2.0).buffer(0.9, quad_segs=8)   # deep enough for the grin
     return unary_union([cranium, jaw])
-
-
-def _arc(cx, cy, r, a0, a1, n=24):
-    return [(cx + r * math.cos(math.radians(a0 + (a1 - a0) * k / n)),
-             cy + r * math.sin(math.radians(a0 + (a1 - a0) * k / n))) for k in range(n + 1)]
 
 
 def _grin(width, depth, y, h, teeth):
@@ -269,12 +217,6 @@ def hanging_loop(R):
     return unary_union([ring, neck])
 
 
-def solid_outline(g):
-    """The outer silhouette of a shape with its holes filled."""
-    polys = [g] if g.geom_type == "Polygon" else list(g.geoms)
-    return unary_union([Polygon(p.exterior) for p in polys])
-
-
 def variant_center(face="slant_grin", veins=False):
     R = 59.0
     w = wreath(R, veins=veins)
@@ -312,35 +254,6 @@ def variant_bottom(face="slant_grin", veins=False):
 VARIANTS = {"center": variant_center, "bottom": variant_bottom}
 
 
-def report(name, shape):
-    pieces = 1 if shape.geom_type == "Polygon" else len(shape.geoms)
-    narrow = 0
-    if shape.geom_type == "Polygon":
-        narrow = sum(1 for r in shape.interiors if Polygon(r).buffer(-0.5).is_empty)
-    w = shape.bounds[2] - shape.bounds[0]
-    h = shape.bounds[3] - shape.bounds[1]
-    print(f"{name:8s} {w:5.1f} x {h:5.1f} mm  pieces={pieces}  gaps<1mm={narrow}")
-    return pieces
-
-
-def draw(ax, shape, title):
-    polys = [shape] if shape.geom_type == "Polygon" else list(shape.geoms)
-    verts, codes = [], []
-    for poly in polys:
-        for ring in [poly.exterior] + list(poly.interiors):
-            c = list(ring.coords)
-            verts += c
-            codes += [Path.MOVETO] + [Path.LINETO] * (len(c) - 2) + [Path.CLOSEPOLY]
-    ax.add_patch(PathPatch(Path(verts, codes), facecolor="#2b2b2b", edgecolor="none"))
-    ax.set_xlim(shape.bounds[0] - 4, shape.bounds[2] + 4)
-    ax.set_ylim(shape.bounds[1] - 4, shape.bounds[3] + 4)
-    ax.set_aspect("equal")
-    ax.axis("off")
-    w = shape.bounds[2] - shape.bounds[0]
-    h = shape.bounds[3] - shape.bounds[1]
-    ax.set_title(f"{title}  ({w:.0f} x {h:.0f} mm)", fontsize=13)
-
-
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default="wreath_output")
@@ -355,9 +268,9 @@ def main():
             pieces = report(tag, shape)
             if pieces == 1:
                 shape = shape.simplify(0.01)
-                ss.to_stl(shape, os.path.join(args.out, f"wreath_{tag}.stl"), THICKNESS)
-                ss.to_svg(shape, os.path.join(args.out, f"wreath_{tag}.svg"))
-            draw(axes[row][col], shape, f"moth {name}, leaves: {'silhouette + veins' if veins else 'silhouette'}")
+                to_stl(shape, os.path.join(args.out, f"wreath_{tag}.stl"), THICKNESS)
+                to_svg(shape, os.path.join(args.out, f"wreath_{tag}.svg"))
+            draw_shape(axes[row][col], shape, f"moth {name}, leaves: {'silhouette + veins' if veins else 'silhouette'}")
     fig.tight_layout()
     fig.savefig(os.path.join(args.out, "wreath_preview.png"), dpi=100, facecolor="white")
 

@@ -14,12 +14,12 @@ import os
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
-from matplotlib.patches import PathPatch
-from matplotlib.path import Path
 from shapely.geometry import Polygon, box
 from shapely import affinity
 
 import spider_snowflake as ss
+import printlib
+from printlib import geom_patch
 import marks as marklib
 
 SIZES = [("S", 0.78), ("M", 1.0), ("L", 1.3)]  # ornament scale vs. the current ~84 mm H
@@ -38,13 +38,8 @@ def window(f):
 
 
 def thin_regions(shape, f):
-    """Material strips narrower than ~1.2 mm inside the spider. Sharp inside corners
-    (e.g. between snowflake arms) also show up in an opening test but print fine,
-    so only pieces bigger than a corner sliver count."""
-    opened = shape.buffer(-0.6, quad_segs=8).buffer(0.6, quad_segs=8)
-    thin = shape.difference(opened).intersection(box(-7 * f, -1 * f, 7 * f, 13.5 * f))
-    parts = [thin] if thin.geom_type == "Polygon" else list(getattr(thin, "geoms", []))
-    return [g for g in parts if g.area > 0.35]
+    """Plastic narrower than 1.2 mm inside the spider (see printlib.thin_regions)."""
+    return printlib.thin_regions(shape, window=box(-7 * f, -1 * f, 7 * f, 13.5 * f))
 
 
 def assess(shape, f):
@@ -61,17 +56,6 @@ def assess(shape, f):
     if thin:
         flags.append(f"{len(thin)} thin spot(s)")
     return flags, thin + [g.buffer(0.6) for g in narrow]
-
-
-def geom_patch(g, color):
-    polys = [g] if g.geom_type == "Polygon" else [x for x in getattr(g, "geoms", []) if x.geom_type == "Polygon"]
-    verts, codes = [], []
-    for poly in polys:
-        for ring in [poly.exterior] + list(poly.interiors):
-            c = list(ring.coords)
-            verts += c
-            codes += [Path.MOVETO] + [Path.LINETO] * (len(c) - 2) + [Path.CLOSEPOLY]
-    return PathPatch(Path(verts, codes), facecolor=color, edgecolor="none")
 
 
 def main():

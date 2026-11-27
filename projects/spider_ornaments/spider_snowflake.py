@@ -7,7 +7,7 @@ spider. Generates several variants, each as:
   - <name>.svg  : 2D outline in mm (for Inkscape / SolidWorks / laser etc.)
 plus contact_sheet.png comparing all variants.
 
-Requires (cross-platform):  pip install numpy shapely trimesh matplotlib manifold3d
+Requires: printlib (pip install -e . from the repository root)
 Usage:  python spider_snowflake.py [--out OUTPUT_DIR]
 
 All dimensions are millimetres. Spoke "points" are at 90 deg + k*60, so the
@@ -21,14 +21,12 @@ import numpy as np
 from shapely.geometry import LineString, Point, Polygon
 from shapely.ops import unary_union
 from shapely import affinity
-import trimesh
-import manifold3d as mf
 import matplotlib
 matplotlib.use("Agg")
 import marks as marklib
+import printlib
+from printlib import pol, stroke, rot_copies, hexagon, mirror as mirror_x, to_stl, to_svg, geom_patch
 import matplotlib.pyplot as plt
-from matplotlib.patches import PathPatch
-from matplotlib.path import Path
 
 # ---------------------------------------------------------------- parameters
 BASE = dict(
@@ -49,15 +47,6 @@ SPOKES = [90 + 60 * k for k in range(6)]
 
 
 # ---------------------------------------------------------------- helpers
-def pol(r, deg):
-    a = math.radians(deg)
-    return (r * math.cos(a), r * math.sin(a))
-
-
-def stroke(pts, w):
-    return LineString(pts).buffer(w / 2, quad_segs=12)
-
-
 def ring_curve(rv, sag, n=28):
     """Hexagonal ring whose edges sag inward like real web strands."""
     pts = []
@@ -75,18 +64,6 @@ def hit(curve, deg):
     inter = LineString([(0, 0), pol(200, deg)]).intersection(curve)
     pts = [inter] if inter.geom_type == "Point" else list(inter.geoms)
     return min(pts, key=lambda p: p.distance(Point(0, 0))).coords[0]
-
-
-def rot_copies(geom, n=6, step=60):
-    return [affinity.rotate(geom, k * step, origin=(0, 0)) for k in range(n)]
-
-
-def mirror_x(geom):
-    return affinity.scale(geom, xfact=-1, yfact=1, origin=(0, 0))
-
-
-def hexagon(cx, cy, r, start_deg=90):
-    return Polygon([(cx + x, cy + y) for x, y in (pol(r, start_deg + 60 * k) for k in range(6))])
 
 
 # ---------------------------------------------------------------- web + snowflake
@@ -286,55 +263,12 @@ def build(spec, p=BASE):
 
 
 def check(shape, p=BASE):
-    notes = []
-    if shape.geom_type != "Polygon":
-        notes.append(f"NOT ONE PIECE: {len(shape.geoms)} separate islands")
-        return notes
-    narrow = 0
-    for ring in shape.interiors:
-        hole = Polygon(ring)
-        if hole.buffer(-p["min_hole_w"] / 2).is_empty:
-            narrow += 1
-    if narrow:
-        notes.append(f"{narrow} enclosed gap(s) narrower than {p['min_hole_w']} mm (may bridge shut)")
-    # strands thinner than ~1.4 mm show up as material lost by an opening operation
-    thin = shape.difference(shape.buffer(-0.7).buffer(0.7))
-    if thin.area > 2.0:
-        notes.append(f"~{thin.area:.1f} mm^2 of features under 1.4 mm wide (mostly corners/tips)")
-    return notes
-
-
-def to_stl(shape, path, t):
-    # manifold3d gives a guaranteed watertight extrusion (earcut can leave seams)
-    loops = [np.array(shape.exterior.coords[:-1])] + [np.array(r.coords[:-1]) for r in shape.interiors]
-    m = mf.CrossSection(loops, mf.FillRule.EvenOdd).extrude(t).to_mesh()
-    mesh = trimesh.Trimesh(m.vert_properties[:, :3], m.tri_verts)
-    mesh.export(path)
-    return mesh
-
-
-def to_svg(shape, path):
-    minx, miny, maxx, maxy = shape.bounds
-    w, h = maxx - minx, maxy - miny
-
-    def ring_d(coords):
-        pts = [(x - minx, maxy - y) for x, y in coords]
-        return "M " + " L ".join(f"{x:.3f},{y:.3f}" for x, y in pts) + " Z"
-
-    d = " ".join([ring_d(shape.exterior.coords)] + [ring_d(r.coords) for r in shape.interiors])
-    with open(path, "w", encoding="utf-8") as f:
-        f.write(f'<svg xmlns="http://www.w3.org/2000/svg" width="{w:.3f}mm" height="{h:.3f}mm" '
-                f'viewBox="0 0 {w:.3f} {h:.3f}">\n'
-                f'  <path d="{d}" fill="black" fill-rule="evenodd"/>\n</svg>\n')
+    """Printability problems for a spider ornament (see printlib.check)."""
+    return printlib.check(shape, p["min_hole_w"])
 
 
 def draw(ax, shape, title):
-    verts, codes = [], []
-    for ring in [shape.exterior] + list(shape.interiors):
-        c = list(ring.coords)
-        verts += c
-        codes += [Path.MOVETO] + [Path.LINETO] * (len(c) - 2) + [Path.CLOSEPOLY]
-    ax.add_patch(PathPatch(Path(verts, codes), facecolor="#2b2b2b", edgecolor="none"))
+    ax.add_patch(geom_patch(shape))
     minx, miny, maxx, maxy = shape.bounds
     ax.set_xlim(-50, 50)
     ax.set_ylim(-48, 52)
