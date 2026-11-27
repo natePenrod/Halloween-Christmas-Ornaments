@@ -38,11 +38,18 @@ def drop_specks(g, min_area=0.5):
     return unary_union([p for p in g.geoms if p.area >= min_area])
 
 
-def fill_pinholes(shape, min_area=0.3):
-    """Holes this small would close up on the printer anyway - make them solid."""
+def fill_pinholes(shape, min_area=0.3, small_area=4.0):
+    """Holes that would close up on the printer anyway - pinholes, and small pockets
+    narrower than 1 mm (e.g. where a wing tip meets a leaf) - are made solid."""
     if shape.geom_type != "Polygon":
         return shape
-    return Polygon(shape.exterior, [r for r in shape.interiors if Polygon(r).area >= min_area])
+    keep = []
+    for r in shape.interiors:
+        h = Polygon(r)
+        if h.area < min_area or (h.area < small_area and h.buffer(-0.5).is_empty):
+            continue
+        keep.append(r)
+    return Polygon(shape.exterior, keep)
 
 
 def stroke(pts, w):
@@ -81,7 +88,8 @@ def holly_leaf(length=22.0, width=10.0, spines=4):
     return leaf, vein
 
 
-def wreath(R, n=28, tilt=34.0, leaf_len=22.0, leaf_w=10.0, band_w=3.0, row_off=3.2, berries=True):
+def wreath(R, n=28, tilt=34.0, leaf_len=22.0, leaf_w=10.0, band_w=3.0, row_off=3.2, berries=True,
+           outlines=False, veins=False):
     """Dense ring of holly leaves over a hidden band. Leaves alternate between an outer and an
     inner row and lie along the ring. Each new leaf lies 'on top': a GAP-wide cut outlines it
     where it covers earlier leaves, but never across the band, so every leaf stays anchored."""
@@ -99,9 +107,13 @@ def wreath(R, n=28, tilt=34.0, leaf_len=22.0, leaf_w=10.0, band_w=3.0, row_off=3
         leaf = place(centred_leaf, cx, cy, ang)
         vein = place(centred_vein, cx, cy, ang)
         # outline cut all the way round, except where it crosses the (narrow) band underneath
-        outline = leaf.buffer(GAP, quad_segs=8).difference(leaf).difference(band)
-        leaves = unary_union([leaves, band]).difference(outline)
-        leaves = unary_union([leaves, leaf.difference(make_printable(leaf, vein))])
+        if outlines:
+            outline = leaf.buffer(GAP, quad_segs=8).difference(leaf).difference(band)
+            leaves = unary_union([leaves, band]).difference(outline)
+        else:
+            leaves = unary_union([leaves, band])
+        # each new leaf covers the veins of the ones beneath it
+        leaves = unary_union([leaves, leaf.difference(make_printable(leaf, vein)) if veins else leaf])
     acc = leaves
     if berries:
         clusters = []
@@ -144,19 +156,63 @@ HINDWING = [(3.0, -2.0), (7.0, -2.0), (18, -3.4), (27, -5.4), (31.2, -9.6), (29.
 def skull_thorax():
     """Thorax shaped as a skull: rounded cranium, narrower jaw."""
     cranium = affinity.scale(Point(0, 1.2).buffer(1, quad_segs=32), 7.6, 6.6, origin=(0, 1.2))
-    jaw = box(-4.6, -7.0, 4.6, -2.0).buffer(0.9, quad_segs=8)
+    jaw = box(-5.0, -8.0, 5.0, -2.0).buffer(0.9, quad_segs=8)   # deep enough for the grin
     return unary_union([cranium, jaw])
 
 
-def skull_cuts():
-    eyes = [Point(x, 1.2).buffer(2.15, quad_segs=24) for x in (-2.75, 2.75)]
-    nose = Polygon([(-0.95, -1.5), (0.95, -1.5), (0, -3.3)])
-    # two tooth slots split by a single strip of plastic
-    teeth = box(-3.0, -6.2, 3.0, -4.5).difference(box(-0.7, -7, 0.7, -4))
-    return unary_union(eyes + [nose, teeth])
+def _arc(cx, cy, r, a0, a1, n=24):
+    return [(cx + r * math.cos(math.radians(a0 + (a1 - a0) * k / n)),
+             cy + r * math.sin(math.radians(a0 + (a1 - a0) * k / n))) for k in range(n + 1)]
 
 
-def moth(scale=1.0):
+def _grin(width, depth, y, h, teeth):
+    """A smile-shaped slot (corners turned up), split into `teeth` openings by radial
+    1.3 mm strips of plastic."""
+    half = width / 2
+    r = (half * half + depth * depth) / (2 * depth)   # circle through both corners and the low middle
+    cy = y - depth + r
+    a = math.degrees(math.asin(half / r))
+    slot = LineString(_arc(0, cy, r, 270 - a, 270 + a)).buffer(h / 2, cap_style=1)
+    strips = []
+    for k in range(1, teeth):
+        t = math.radians(270 - a + 2 * a * k / teeth)
+        d = (math.cos(t), math.sin(t))
+        strips.append(LineString([(d[0] * (r - 3), cy + d[1] * (r - 3)),
+                                  (d[0] * (r + 3), cy + d[1] * (r + 3))]).buffer(0.65))
+    return slot.difference(unary_union(strips)) if strips else slot
+
+
+def _brow_eye(x, y, rx, ry, brow_in, brow_out):
+    """Eye socket with a slanted brow: everything above the line from (inner, brow_in) to (outer, brow_out) is removed."""
+    eye = affinity.scale(Point(x, y).buffer(1, quad_segs=32), rx, ry, origin=(x, y))
+    s = 1 if x > 0 else -1
+    inner, outer = x - s * (rx + 1), x + s * (rx + 1)
+    brow = Polygon([(inner, brow_in), (outer, brow_out), (outer, y + 10), (inner, y + 10)])
+    return eye.difference(brow)
+
+
+SKULL_FACES = ["round_grin", "slant_grin", "wide_grin"]
+
+
+def skull_cuts(face="slant_grin"):
+    if face == "round_grin":
+        eyes = [Point(x, 1.2).buffer(2.15, quad_segs=24) for x in (-2.75, 2.75)]
+        nose = Polygon([(-0.95, -1.4), (0.95, -1.4), (0, -3.1)])
+        mouth = _grin(7.2, 1.3, -4.6, 1.4, 3)
+    elif face == "slant_grin":     # heavy brows slanting down toward the middle
+        eyes = [_brow_eye(x, 0.9, 2.45, 2.25, 1.5, 3.4) for x in (-2.85, 2.85)]
+        nose = Polygon([(-1.0, -1.6), (1.0, -1.6), (0, -3.2)])
+        mouth = _grin(8.0, 1.6, -4.7, 1.4, 3)
+    elif face == "wide_grin":      # sockets set a little lower, broad toothy grin
+        eyes = [_brow_eye(x, 0.8, 2.35, 2.2, 1.9, 3.0) for x in (-2.8, 2.8)]
+        nose = Polygon([(-0.9, -1.5), (0.9, -1.5), (0, -2.9)])
+        mouth = _grin(9.4, 2.0, -4.4, 1.5, 4)
+    else:
+        raise ValueError(face)
+    return unary_union(eyes + [nose, mouth])
+
+
+def moth(scale=1.0, face="slant_grin", skull_outline=False):
     fw = smooth(Polygon(FOREWING))
     hw = smooth(Polygon(HINDWING))
     fw_shape = fw
@@ -176,8 +232,8 @@ def moth(scale=1.0):
     wings_r = unary_union([hw.difference(fw_outline), fw])
 
     thorax = skull_thorax()
-    head = affinity.scale(Point(0, 10.2).buffer(1, quad_segs=24), 4.2, 3.0, origin=(0, 10.2))
-    antenna = stroke([(1.6, 12.2), (3.4, 15.8), (5.6, 19.0)], 1.3).union(Point(5.8, 19.4).buffer(1.05))
+    head = affinity.scale(Point(0, 8.9).buffer(1, quad_segs=24), 4.8, 3.2, origin=(0, 8.9))   # overlaps the skull: no pinched neck
+    antenna = stroke([(1.6, 11.2), (3.4, 15.0), (5.6, 18.4)], 1.3).union(Point(5.8, 18.8).buffer(1.05))
     abdomen = Polygon([(0, -6.5), (5.2, -7.5), (5.9, -14), (5.1, -22), (3.1, -29), (0, -32.5)])
     abdomen = sym(abdomen)
     bands = []
@@ -194,8 +250,13 @@ def moth(scale=1.0):
                            box(-1.6, 6.0, 1.6, 9.5),                                 # neck
                            box(-2.2, -9.5, 2.2, -6.0)])                              # waist
     skull_line = skull_line.difference(bridges)
-    skull = skull.difference(make_printable(skull, skull_cuts()))
-    m = unary_union([sym(wings_r).difference(skull_line), body.difference(skull_line), skull])
+    if not skull_outline:          # let the skull flow into the head, wings and abdomen
+        skull_line = Polygon()
+    skull = skull.difference(make_printable(skull, skull_cuts(face)))
+    # the skull sits on top: clear wings and body from under it so its cut-outs stay open
+    under = thorax.buffer(-0.5)   # inside the skull's edge, so the parts still join
+    m = unary_union([sym(wings_r).difference(skull_line).difference(under),
+                     body.difference(skull_line).difference(under), skull])
     return affinity.scale(drop_specks(m.buffer(0)), scale, scale, origin=(0, 0))
 
 
@@ -214,18 +275,18 @@ def solid_outline(g):
     return unary_union([Polygon(p.exterior) for p in polys])
 
 
-def variant_center():
+def variant_center(face="slant_grin", veins=False):
     R = 59.0
-    w = wreath(R)
-    m = moth(scale=1.2)
+    w = wreath(R, veins=veins)
+    m = moth(scale=1.2, face=face)
     w = w.difference(solid_outline(m))   # wing tips tuck over the leaves without filling the wing cut-outs
     return fill_pinholes(drop_specks(unary_union([w, m, hanging_loop(R)]).buffer(0)))
 
 
-def variant_bottom():
+def variant_bottom(face="slant_grin", veins=False):
     R = 50.0
-    w = unary_union([wreath(R), hanging_loop(R)])
-    m = affinity.translate(moth(scale=1.0), 0, -R - 3.0)
+    w = unary_union([wreath(R, veins=veins), hanging_loop(R)])
+    m = affinity.translate(moth(scale=1.0, face=face), 0, -R - 3.0)
     # moth sits on top of the wreath: outline it, with bridges where the wings cross the band
     silhouette = solid_outline(m)
     band = Point(0, 0).buffer(R + 1.5).difference(Point(0, 0).buffer(R - 1.5))
@@ -283,19 +344,22 @@ def draw(ax, shape, title):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default="wreath_output")
+    ap.add_argument("--face", default="slant_grin", choices=SKULL_FACES)
     args = ap.parse_args()
     os.makedirs(args.out, exist_ok=True)
-    fig, axes = plt.subplots(1, 2, figsize=(18, 10))
-    for ax, (name, fn) in zip(axes, VARIANTS.items()):
-        shape = fn()
-        pieces = report(name, shape)
-        if pieces == 1:
-            shape = shape.simplify(0.01)
-            ss.to_stl(shape, os.path.join(args.out, f"wreath_{name}.stl"), THICKNESS)
-            ss.to_svg(shape, os.path.join(args.out, f"wreath_{name}.svg"))
-        draw(ax, shape, f"moth {name}")
+    fig, axes = plt.subplots(2, 2, figsize=(18, 19))
+    for row, (name, fn) in enumerate(VARIANTS.items()):
+        for col, veins in enumerate((False, True)):
+            shape = fn(face=args.face, veins=veins)
+            tag = f"{name}_{'veins' if veins else 'silhouette'}"
+            pieces = report(tag, shape)
+            if pieces == 1:
+                shape = shape.simplify(0.01)
+                ss.to_stl(shape, os.path.join(args.out, f"wreath_{tag}.stl"), THICKNESS)
+                ss.to_svg(shape, os.path.join(args.out, f"wreath_{tag}.svg"))
+            draw(axes[row][col], shape, f"moth {name}, leaves: {'silhouette + veins' if veins else 'silhouette'}")
     fig.tight_layout()
-    fig.savefig(os.path.join(args.out, "wreath_preview.png"), dpi=110, facecolor="white")
+    fig.savefig(os.path.join(args.out, "wreath_preview.png"), dpi=100, facecolor="white")
 
 
 if __name__ == "__main__":
