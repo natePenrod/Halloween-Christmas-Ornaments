@@ -9,12 +9,13 @@ from shapely.ops import unary_union
 
 from printlib import drop_specks, solid_outline
 import wreath_moth as wm
+from checks import problems
 from moth import SINGLE_SCALE, moth
 from wreath import K, LOOP_R, dense_wreath
 
 OUTLINE_GAP = 1.2
 BRIDGE_W = 3.0
-BRIDGE_EVERY = 23.0          # mm between the bridges that hold the moth on
+BRIDGE_SPACINGS = (24.0, 23.0, 25.0, 22.0, 26.0, 23.5, 24.5, 22.5, 25.5)   # mm, tried in order
 
 
 def single_colour(m, w, bridge_every, gap=OUTLINE_GAP, bridge_w=BRIDGE_W):
@@ -38,7 +39,16 @@ def single_colour(m, w, bridge_every, gap=OUTLINE_GAP, bridge_w=BRIDGE_W):
 
 
 def build_single():
-    """The single-colour plate. Returns (shape, bridge spacing used)."""
+    """The single-colour plate. Tries bridge spacings until nothing is flagged, otherwise
+    returns the one with the fewest flagged spots. Returns (shape, bridge spacing used)."""
     m = moth(SINGLE_SCALE)
     w = dense_wreath(K)
-    return single_colour(m, w, BRIDGE_EVERY), BRIDGE_EVERY
+    tried = []
+    for every in BRIDGE_SPACINGS:
+        shape = single_colour(m, w, every)
+        n = len(problems(shape)) + 100 * (shape.geom_type != "Polygon")
+        if n == 0:
+            return shape, every
+        tried.append((n, every, shape))
+    n, every, shape = min(tried, key=lambda t: t[0])
+    return shape, every

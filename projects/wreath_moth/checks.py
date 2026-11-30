@@ -6,6 +6,7 @@ problems(shape) gathers the spots that would print badly:
     tip is fine, a thin strip holding two parts together is not)
   * narrow gaps  - cut gaps under 1.0 mm between neighbouring features (printlib)
   * narrow holes - enclosed cut-outs under 1.0 mm wide that would fill in
+  * floating pieces - parts the slicer would cut loose, see floating_pieces()
 """
 from shapely.geometry import Polygon
 from shapely.ops import unary_union
@@ -35,11 +36,28 @@ def narrow_holes(shape, min_gap=MIN_GAP):
     return unary_union(bad) if bad else Polygon()
 
 
+# Slicers drop plastic thinner than a line width or two. Where a larger blob hangs off the
+# body by a neck that thin, the slicer cuts the blob loose and it prints as a separate
+# piece (test print 1: a wing-tip blob on a ~0.5 mm neck). Thinning the shape at these
+# half-widths (0.4 - 1.2 mm necks) and looking for parts that come away finds them.
+SLICER_RADII = (0.2, 0.25, 0.3, 0.35, 0.4, 0.5, 0.6)
+
+
+def floating_pieces(shape, radii=SLICER_RADII, min_area=0.05):
+    """Parts that separate from the main body when necks under 2*r wide are removed."""
+    bad = []
+    for r in radii:
+        o = shape.buffer(-r, join_style=1).buffer(r, join_style=1)
+        parts = sorted(getattr(o, "geoms", [o]), key=lambda g: -g.area)
+        bad += [p for p in parts[1:] if p.area > min_area]
+    return bad
+
+
 def problems(shape):
     """All flagged spots (empty list = prints cleanly)."""
     gaps = narrow_gaps(shape)
     found = [thin_bridges(shape), unary_union(gaps) if gaps else Polygon(), narrow_holes(shape)]
-    return [g for g in found if not g.is_empty]
+    return [g for g in found if not g.is_empty] + floating_pieces(shape)
 
 
 def summary(shape):

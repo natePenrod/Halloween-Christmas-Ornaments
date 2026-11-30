@@ -15,7 +15,7 @@ import matplotlib.pyplot as plt
 
 from printlib import geom_patch, report, to_stl, to_svg
 from printlib.rules import THICKNESS
-from checks import problems, summary
+from checks import floating_pieces, problems, summary
 from layout import build_single
 
 INK = "#1d1d1d"
@@ -34,7 +34,9 @@ def _show(ax, shape, color, title):
 
 def _check(name, shape):
     report(name, shape, 14)
-    print(f"{name:14s} {summary(shape)}")
+    print(f"{name:14s} {summary(shape)}; floating pieces: {len(floating_pieces(shape))}")
+    for p in problems(shape):
+        print(f"  flagged spot at x={p.centroid.x:.1f}, y={p.centroid.y:.1f} mm")
     if shape.geom_type != "Polygon" or problems(shape):
         raise SystemExit(f"{name}: not printable, see the report above")
 
