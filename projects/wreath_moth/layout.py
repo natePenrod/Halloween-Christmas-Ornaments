@@ -11,7 +11,8 @@ from printlib import drop_specks, solid_outline
 import wreath_moth as wm
 from checks import problems
 from moth import SINGLE_SCALE, moth
-from wreath import K, LOOP_R, dense_wreath
+from veins import MOTH_CLEARANCE, veined_wreath
+from wreath import K, LOOP_R
 
 OUTLINE_GAP = 1.2
 BRIDGE_W = 3.0
@@ -42,7 +43,7 @@ def build_single():
     """The single-colour plate. Tries bridge spacings until nothing is flagged, otherwise
     returns the one with the fewest flagged spots. Returns (shape, bridge spacing used)."""
     m = moth(SINGLE_SCALE)
-    w = dense_wreath(K)
+    w = veined_wreath(K, keep_clear=solid_outline(m).buffer(MOTH_CLEARANCE))
     tried = []
     for every in BRIDGE_SPACINGS:
         shape = single_colour(m, w, every)

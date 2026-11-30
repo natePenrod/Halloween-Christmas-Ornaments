@@ -10,7 +10,7 @@ below poses and reshapes them.
     edge is one curve aimed back at the upper abdomen; its lower edge swells outward a
     little, easing in and out so there is no kink.
 Body: skull thorax with the wide-grin face (from draft 2), head, antennae, and an abdomen
-with four stripes.
+with four enclosed stripes.
 
 Shapes are in sketch units and scaled by `s`; cut and strip widths stay fixed in mm.
 """
@@ -29,7 +29,7 @@ from wreath import K
 HERE = os.path.dirname(os.path.abspath(__file__))
 WING_CURVES = os.path.join(HERE, "assets", "wing_curves.json")
 
-SINGLE_SCALE = 1.2 * K         # moth on the single-colour wreath
+SINGLE_SCALE = 1.2 * K * 1.2   # moth on the single-colour wreath (+20% from the first test print)
 
 LIFT = 14.0                    # front wing raised about its root (degrees)
 FW_LEN = 0.82                  # front wing length factor (18% shorter)
@@ -168,7 +168,13 @@ STRIPES_Y = (-11.0, -15.4, -19.8, -24.2)
 def abdomen_and_stripes(s):
     """The abdomen with its stripes cut, and the stripe shapes."""
     abdomen = sym(Polygon(S(ABDOMEN, s)))
-    stripes = sym(unary_union([box(0.8, y * s - 0.6, 4.5 * s, y * s + 0.6) for y in STRIPES_Y]))
+
+    def half_width(y):
+        return abdomen.intersection(LineString([(0, y), (60, y)])).bounds[2]
+
+    def stripe_end(y):   # keep every stripe enclosed: stop it 2 mm short of the abdomen's side
+        return min(4.5 * s, min(half_width(y), half_width(y - 0.6), half_width(y + 0.6)) - 2.0)
+    stripes = sym(unary_union([box(0.8, y * s - 0.6, stripe_end(y * s), y * s + 0.6) for y in STRIPES_Y]))
     return abdomen.difference(make_printable(abdomen, stripes)), stripes
 
 
