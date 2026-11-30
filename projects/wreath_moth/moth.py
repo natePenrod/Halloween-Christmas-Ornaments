@@ -10,7 +10,7 @@ below poses and reshapes them.
     edge is one curve aimed back at the upper abdomen; its lower edge swells outward a
     little, easing in and out so there is no kink.
 Body: skull thorax with the wide-grin face (from draft 2), head, antennae, and an abdomen
-with four enclosed stripes.
+with four enclosed stripes and rounded lower corners.
 
 Shapes are in sketch units and scaled by `s`; cut and strip widths stay fixed in mm.
 """
@@ -40,6 +40,7 @@ REAR_TOP_BULGE = 2.5           # how far the rear wing's visible top edge bows u
 REAR_TOP_AIM = (0.0, -13.0)    # the top edge leaves the corner heading away from this point
 BOTTOM_BULGE = 1.0             # rear wing's lower edge swells outward by this much
 BOTTOM_EASE = 2.0              # sin^2 profile: eases in and out with no slope change
+ABDOMEN_ROUND = {4: 2.6, 3: 3.0}   # abdomen profile corner -> rounding length
 
 
 def S(pts, s):
@@ -165,9 +166,30 @@ ABDOMEN = [(0, -6.5), (5.2, -7.5), (5.9, -14), (5.1, -22), (3.1, -29), (0, -32.5
 STRIPES_Y = (-11.0, -15.4, -19.8, -24.2)
 
 
+def round_corners(pts, rounding, n=16):
+    """Replace chosen corners of an open profile with a quadratic curve tangent to both edges."""
+    out = []
+    for i, p in enumerate(pts):
+        d = rounding.get(i)
+        if not d or i == 0 or i == len(pts) - 1:
+            out.append(p)
+            continue
+
+        def towards(q):
+            L = math.dist(p, q)
+            t = min(d, 0.48 * L) / L
+            return (p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t)
+        u, v = towards(pts[i - 1]), towards(pts[i + 1])
+        for j in range(n + 1):
+            t = j / n
+            out.append(((1 - t) ** 2 * u[0] + 2 * t * (1 - t) * p[0] + t * t * v[0],
+                        (1 - t) ** 2 * u[1] + 2 * t * (1 - t) * p[1] + t * t * v[1]))
+    return out
+
+
 def abdomen_and_stripes(s):
     """The abdomen with its stripes cut, and the stripe shapes."""
-    abdomen = sym(Polygon(S(ABDOMEN, s)))
+    abdomen = sym(Polygon(S(round_corners(ABDOMEN, ABDOMEN_ROUND), s)))
 
     def half_width(y):
         return abdomen.intersection(LineString([(0, y), (60, y)])).bounds[2]
