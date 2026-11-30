@@ -4,10 +4,11 @@ moth.py - the large death's-head hawkmoth for the dense wreath (an original desi
 Wings: the starting front and rear wing outlines are smooth closed curves drawn through
 the points in assets/wing_curves.json (right-hand side, joined to the body); the shaping
 below poses and reshapes them.
-  * front wing: lifted 14 degrees as a whole (span kept)
-  * rear wing: tilted to spread the wings, and its hidden top edge raised under the front
-    wing so the gap between the wings opens only in the last quarter. Its visible top edge
-    is one curve from the corner to the tip, bowing up toward the front wing.
+  * front wing: lifted 14 degrees as a whole, 18% shorter (span kept)
+  * rear wing: tilted, slid down the abdomen, and its hidden top edge raised under the
+    front wing so the gap between the wings opens only towards the tips. Its visible top
+    edge is one curve aimed back at the upper abdomen; its lower edge swells outward a
+    little, easing in and out so there is no kink.
 Body: skull thorax with the wide-grin face (from draft 2), head, antennae, and an abdomen
 with four stripes.
 
@@ -31,9 +32,14 @@ WING_CURVES = os.path.join(HERE, "assets", "wing_curves.json")
 SINGLE_SCALE = 1.2 * K         # moth on the single-colour wreath
 
 LIFT = 14.0                    # front wing raised about its root (degrees)
+FW_LEN = 0.82                  # front wing length factor (18% shorter)
 REAR_TILT = 3.0 - 10.0         # rear wing tilt (degrees): 3 down from the outline, spread 10 more
-REAR_CLOSED = 0.75             # share of the rear wing's length kept tucked under the front wing
+REAR_DROP = 2.0                # rear wing slid down the abdomen
+REAR_CLOSED = 0.3              # share of the rear wing's length kept tucked under the front wing
 REAR_TOP_BULGE = 2.5           # how far the rear wing's visible top edge bows up
+REAR_TOP_AIM = (0.0, -13.0)    # the top edge leaves the corner heading away from this point
+BOTTOM_BULGE = 1.0             # rear wing's lower edge swells outward by this much
+BOTTOM_EASE = 2.0              # sin^2 profile: eases in and out with no slope change
 
 
 def S(pts, s):
@@ -71,12 +77,12 @@ def _span(g, x):
     return None if c.is_empty else (c.bounds[1], c.bounds[3])
 
 
-def close_gap(fw, hw, closed, bulge, x_start=7.0, tuck=0.8):
+def close_gap(fw, hw, closed, bulge, aim, x_start=7.0, tuck=0.8):
     """Keep the rear wing's own outline. Over the inner `closed` share of its length, raise
     its hidden top edge to just under the front wing. From there its visible top edge is one
-    convex curve to the wing's outermost point, bowing up by `bulge` and arriving at the tip
-    vertically. The corner stays crisp, so the rear wing reads as passing under the front
-    one, not merging with it."""
+    convex curve to the wing's outermost point: it leaves the corner heading straight away
+    from `aim` (so the edge points back at it) and arrives at the tip vertically. The corner
+    stays crisp, so the rear wing reads as passing under the front one, not merging with it."""
     x0, x1 = hw.bounds[0], hw.bounds[2]
     xe = x0 + (x1 - x0) * closed
     top, bot = [], []
@@ -95,7 +101,9 @@ def close_gap(fw, hw, closed, bulge, x_start=7.0, tuck=0.8):
     out = unary_union([hw, fill, upper]).buffer(0)
 
     tx, ty = max(hw.exterior.coords, key=lambda p: p[0])
-    c1 = (ex + 0.40 * (tx - ex), max(ey, ty) + bulge)
+    dx, dy = ex - aim[0], ey - aim[1]
+    d, L = math.hypot(dx, dy), math.hypot(tx - ex, ty - ey)
+    c1 = (ex + 0.45 * L * dx / d, ey + 0.45 * L * dy / d)
     c2 = (tx, ty + 0.9 * bulge + 0.35 * (ey - ty))
     pts = [((1 - u) ** 3 * ex + 3 * (1 - u) ** 2 * u * c1[0] + 3 * (1 - u) * u * u * c2[0] + u ** 3 * tx,
             (1 - u) ** 3 * ey + 3 * (1 - u) ** 2 * u * c1[1] + 3 * (1 - u) * u * u * c2[1] + u ** 3 * ty)
@@ -105,16 +113,42 @@ def close_gap(fw, hw, closed, bulge, x_start=7.0, tuck=0.8):
     return out.buffer(0.4, quad_segs=16).buffer(-0.4, quad_segs=16)
 
 
+def round_bottom(hw, bulge, ease, x_from=8.0, r=2.0):
+    """Make the rear wing's lower edge convex (hull of its lower half), then swell it outward
+    by `bulge`: most in the middle, nothing at the ends, with a sin^ease profile."""
+    mid = hw.centroid.y
+    lower = hw.intersection(box(x_from, -60, hw.bounds[2] + 1, mid)).convex_hull
+    out = unary_union([hw, lower]).buffer(0)
+    out = max(getattr(out, "geoms", [out]), key=lambda g: g.area)
+    xa, xb = x_from, out.bounds[2] - 1.5
+    low, high = [], []
+    x = xa
+    while x <= xb:
+        c = out.intersection(LineString([(x, -60), (x, 60)]))
+        if not c.is_empty:
+            y = c.bounds[1]
+            low.append((x, y - bulge * math.sin(math.pi * (x - xa) / (xb - xa)) ** ease))
+            high.append((x, y + 1.0))
+        x += 0.25
+    out = unary_union([out, Polygon(low + high[::-1]).buffer(0)]).buffer(0)
+    out = max(getattr(out, "geoms", [out]), key=lambda g: g.area)
+    out = smooth(Polygon(out.exterior), 3)
+    return out.buffer(-r, quad_segs=16).buffer(r, quad_segs=16)
+
+
 def wings():
     """Right-hand front and rear wings in their final pose (sketch units)."""
-    # lift the front wing about its root, rescaled so the span is kept
+    # shorten the front wing along its length, then lift it; rescale so the span is kept
     root = (2.0, 0.5)
     lifted = affinity.rotate(FRONT0, LIFT, origin=root)
     k = (FRONT0.bounds[2] - root[0]) / (lifted.bounds[2] - root[0])
-    fw = affinity.rotate(affinity.scale(FRONT0, k, k, origin=root), LIFT, origin=root)
+    fw = affinity.scale(affinity.scale(FRONT0, FW_LEN, 1.0, origin=root), k, k, origin=root)
+    fw = affinity.rotate(fw, LIFT, origin=root)
 
     hw = affinity.rotate(REAR0, REAR_TILT, origin=(2.0, -6.5))
-    hw = close_gap(fw, hw, REAR_CLOSED, REAR_TOP_BULGE)
+    hw = affinity.translate(hw, 0, -REAR_DROP)
+    hw = close_gap(fw, hw, REAR_CLOSED, REAR_TOP_BULGE, REAR_TOP_AIM)
+    hw = round_bottom(hw, BOTTOM_BULGE, BOTTOM_EASE)
     return fw, hw
 
 
