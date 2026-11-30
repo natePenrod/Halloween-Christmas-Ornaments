@@ -14,7 +14,7 @@ from wreath import K, LOOP_R, dense_wreath
 
 OUTLINE_GAP = 1.2
 BRIDGE_W = 3.0
-BRIDGE_EVERY = 22.0          # mm between the bridges that hold the moth on
+BRIDGE_EVERY = 23.0          # mm between the bridges that hold the moth on
 
 
 def single_colour(m, w, bridge_every, gap=OUTLINE_GAP, bridge_w=BRIDGE_W):
