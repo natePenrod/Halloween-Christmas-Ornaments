@@ -30,6 +30,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 WING_CURVES = os.path.join(HERE, "assets", "wing_curves.json")
 
 SINGLE_SCALE = 1.2 * K * 1.2   # moth on the single-colour wreath (+20% from the first test print)
+TWO_SCALE = 1.95 * 1.2         # moth on the two-colour wreath
 
 LIFT = 14.0                    # front wing raised about its root (degrees)
 FW_LEN = 0.82                  # front wing length factor (18% shorter)

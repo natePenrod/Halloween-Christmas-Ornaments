@@ -1,22 +1,28 @@
 """
-layout.py - put the moth on the wreath.
+layout.py - put the moth on the wreath, for one-colour and two-colour printing.
 
 Single colour: one 1.5 mm plate. With no wing markings the moth would merge into the
 leaves, so a 1.2 mm cut outlines it wherever it crosses the wreath, broken by short
 bridges that hold the moth on.
+
+Two colour (one filament change): a green base, 1.5 mm, made of the wreath plus the moth's
+filled silhouette, then a black moth 0.8 mm tall printed on top. Every layer is one colour,
+so the printer needs only one pause to swap filament. The moth's face, stripes and wing line
+are open in the black layer, so the green shows through them.
 """
 from shapely.ops import unary_union
 
 from printlib import drop_specks, solid_outline
 import wreath_moth as wm
 from checks import problems
-from moth import SINGLE_SCALE, moth
+from moth import SINGLE_SCALE, TWO_SCALE, moth
 from veins import MOTH_CLEARANCE, veined_wreath
 from wreath import K, LOOP_R
 
 OUTLINE_GAP = 1.2
 BRIDGE_W = 3.0
 BRIDGE_SPACINGS = (24.0, 23.0, 25.0, 22.0, 26.0, 23.5, 24.5, 22.5, 25.5)   # mm, tried in order
+BASE_T, TOP_T = 1.5, 0.8    # two-colour layer heights (mm)
 
 
 def single_colour(m, w, bridge_every, gap=OUTLINE_GAP, bridge_w=BRIDGE_W):
@@ -53,3 +59,18 @@ def build_single():
         tried.append((n, every, shape))
     n, every, shape = min(tried, key=lambda t: t[0])
     return shape, every
+
+
+def build_two():
+    """The two-colour layers: (green base, black moth top), both one piece."""
+    m = moth(TWO_SCALE)
+    sil = solid_outline(m)
+    w = veined_wreath(K, keep_clear=sil.buffer(MOTH_CLEARANCE))
+    base = unary_union([w, wm.hanging_loop(LOOP_R), sil]).buffer(0)
+    # fill narrow notches where the moth's silhouette meets the wreath's edge
+    for r in (0.8, 1.0, 1.2):
+        if not problems(base):
+            break
+        closed = base.buffer(r, quad_segs=8).buffer(-r, quad_segs=8)
+        base = unary_union([base, closed.difference(base).intersection(sil.buffer(3.0))]).buffer(0)
+    return base, m
