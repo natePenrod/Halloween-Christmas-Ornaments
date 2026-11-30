@@ -5,7 +5,7 @@ wreath.py - the dense holly ring used by the large-moth designs (draft 3 onward)
 pattern closes with no seam where it wraps round. A light clean-up pass then fills tiny
 notches and rounds off small spurs where leaves overlap, keeping the main holly points.
 
-Sizes are in mm (ring 140 mm across the leaves); dense_wreath(k) scales it.
+Sizes are in sketch units (ring 140 mm across) and scaled by K to the final ~196 mm.
 """
 import math
 import random
@@ -16,6 +16,8 @@ from shapely.ops import unary_union
 
 R_OUT, R_IN = 70.0, 41.0       # ring radii before scaling
 N_CLUMPS = 14
+K = 1.34                       # final scale: ~196 mm across the leaves
+LOOP_R = (R_OUT - 9) * K       # the hanging loop's neck starts on the hidden band
 DESPUR = dict(notch=0.6, spur_r=0.8, spur_area=0.6)   # the "light" clean-up pass
 
 
@@ -93,7 +95,7 @@ def despur(shape, notch=1.0, spur_r=1.6, spur_area=3.0):
     return _fill_small_holes(unary_union([core] + keep).buffer(0), 8)
 
 
-def dense_wreath(k=1.0):
+def dense_wreath(k=K):
     """The finished ring at scale k (no veins, no loop)."""
     w = even_clumps([clump_template()])
     return despur(affinity.scale(w, k, k, origin=(0, 0)), **DESPUR)
