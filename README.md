@@ -8,6 +8,9 @@ This was a quick, fun project built with Claude to test how well it could genera
 
 What it does
 
+<img width="2420" height="1650" alt="catalog_sheet" src="https://github.com/user-attachments/assets/f621f848-93de-4fc5-8c43-4949494dc1bc" />
+<img width="1890" height="720" alt="wreath_moth_preview" src="https://github.com/user-attachments/assets/1e807026-dddd-46c8-aa4b-9a3ae70b047a" />
+
 Python scripts that generate each design as STL and SVG files, plus PNG previews, so you can print directly or bring the designs into other workflows (laser cutting, editing, etc.). Everything prints flat with no supports.
 
 Usage
